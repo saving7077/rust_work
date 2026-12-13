@@ -36,7 +36,7 @@ fn install_dir() -> Option<PathBuf> {
         let ok = unsafe {
             windows::Win32::System::LibraryLoader::GetModuleHandleExW(
                 6,
-                windows::core::PCWSTR(install_dir as usize as *const u16),
+                windows::core::PCWSTR(install_dir as *const () as *const u16),
                 &mut m,
             )
         };
@@ -312,8 +312,8 @@ mod tests {
             let mut out: *mut c_void = std::ptr::null_mut();
             let hr = DllGetClassObject(&GUID::from_u128(PARENT_CLSID), &IClassFactory::IID, &mut out);
             assert!(hr.is_ok(), "{hr:?}");
-            let f = unsafe { IClassFactory::from_raw(out) };
-            let p: IExplorerCommand = unsafe { f.CreateInstance::<_, IExplorerCommand>(None::<&IUnknown>) }.unwrap();
+            let f = IClassFactory::from_raw(out);
+            let p: IExplorerCommand = f.CreateInstance::<_, IExplorerCommand>(None::<&IUnknown>).unwrap();
             let t = p.GetTitle(None::<&IShellItemArray>).unwrap();
             assert_eq!(t.to_string().unwrap(), "Danzi ZIP");
             assert_eq!(p.GetFlags().unwrap(), 1);

@@ -38,7 +38,7 @@ fn make_tree(base: &Path, big: usize) -> PathBuf {
 }
 
 fn same_tree(a: &Path, b: &Path) {
-    let mut names = |d: &Path| -> Vec<(String, Vec<u8>, bool)> {
+    let names = |d: &Path| -> Vec<(String, Vec<u8>, bool)> {
         let mut v = vec![];
         fn walk(root: &Path, d: &Path, v: &mut Vec<(String, Vec<u8>, bool)>) {
             for e in fs::read_dir(d).unwrap() {
