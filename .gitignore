@@ -1,3 +1,5 @@
 /target
 
 /installer/build/
+
+__pycache__/
