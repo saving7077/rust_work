@@ -1,0 +1,22 @@
+[package]
+name = "gemini-srt"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+embed-resource = "3"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+ctrlc = "3.5.4"
+dirs = "7.0.0"
+# wgpu(Vulkan) 대신 glow(OpenGL) 렌더러 사용: 일부 Intel Vulkan 드라이버(igvk64.dll)에서 시작 직후 충돌함
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "clipboard", "links"] }
+encoding_rs = "0.8.44"
+image = { version = "0.25", default-features = false, features = ["ico", "png", "bmp"] }
+regex = "1.13.2"
+reqwest = { version = "0.13.5", features = ["blocking"] }
+rfd = "0.18.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
