@@ -2,3 +2,16 @@
 resolver = "3"
 members = ["crates/*"]
 
+
+# The QR hot path (decode, frame copy/rotate, texture upload) takes ~1 s per 720p frame at
+# opt-level 0 even on a desktop CPU, so a debug APK could never meet the "result within 1 s"
+# goal. Optimize just these packages in the dev profile (profiles are only honoured here, at
+# the workspace root).
+[profile.dev.package.rqrr]
+opt-level = 3
+
+[profile.dev.package.qr-scanner]
+opt-level = 3
+
+[profile.dev.package.epaint]
+opt-level = 3
