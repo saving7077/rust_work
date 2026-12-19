@@ -49,6 +49,15 @@ pub fn copy_to_clipboard(app: &AndroidApp, text: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// Closes the activity (what the system Back button normally does on the root screen).
+pub fn finish_activity(app: &AndroidApp) -> bool {
+    with_activity(app, |env, activity| {
+        env.call_method(activity, jni_str!("finish"), jni_sig!("()V"), &[])?.into_void()?;
+        Ok(true)
+    })
+    .unwrap_or(false)
+}
+
 /// Vibrates for `ms` milliseconds (needs the VIBRATE permission). Returns whether it worked.
 pub fn vibrate(app: &AndroidApp, ms: i64) -> bool {
     with_activity(app, |env, activity| {

@@ -745,6 +745,31 @@ impl eframe::App for App {
         let ppp = ctx.pixels_per_point();
         let lay = Layout { screen: ctx.content_rect(), top: self.insets[1] / ppp, bottom: self.insets[3] / ppp };
 
+        // System Back button (winit reports it as BrowserBack): sub-screens go back, the scan
+        // screen exits the app.
+        let back = ctx.input(|i| i.events.iter().any(|e| {
+            matches!(e, egui::Event::Key { key: egui::Key::BrowserBack, pressed: true, .. })
+        }));
+        if back {
+            match self.screen {
+                Screen::Scan => {
+                    if actions::finish_activity(&self.android) {
+                        // The native thread keeps the process alive after finish(), and the
+                        // eframe/winit loop cannot be recreated in it: a relaunch would show a
+                        // blank screen. End the process once the activity has closed.
+                        std::thread::spawn(|| {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                            std::process::exit(0);
+                        });
+                    } else {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+                Screen::Detail => self.screen = self.detail_back,
+                Screen::History | Screen::Settings => self.screen = Screen::Scan,
+            }
+        }
+
         self.manage_camera(&ctx);
         self.pump(&ctx);
 

@@ -29,4 +29,8 @@ pub fn android_main(app: AndroidApp) {
     ) {
         log::error!("eframe error: {e}");
     }
+    // The activity is gone (e.g. Back pressed). winit/eframe's event loop can only be created
+    // once per process, so a relaunch in this same process would hang on the splash screen.
+    // Ending the process makes the next launch start from scratch.
+    std::process::exit(0);
 }

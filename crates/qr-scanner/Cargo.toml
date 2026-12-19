@@ -1,6 +1,6 @@
 [package]
 name = "qr-scanner"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
 authors = ["Dongne Nomad & Claude code"]
 description = "Rust-only Android QR scanner (NativeActivity + egui)"
