@@ -1,33 +1,25 @@
-//! Rust-only Android QR scanner. All code is Android-only.
-#![cfg(target_os = "android")]
+//! Rust-only Android QR scanner.
+//!
+//! Platform-independent logic (decoder, history, settings, URL check, animation math) builds
+//! everywhere so it can be unit-tested on the host. The UI, JNI and camera code is Android-only.
+//! `unsafe` is denied crate-wide and re-allowed only inside `native`.
+#![deny(unsafe_code)]
 
-use eframe::egui;
+// Platform independent (host-testable).
+pub mod anim;
+pub mod decode;
+pub mod frame;
+pub mod history;
+pub mod result;
+pub mod settings;
 
-#[unsafe(no_mangle)]
-fn android_main(app: android_activity::AndroidApp) {
-    android_logger::init_once(
-        android_logger::Config::default().with_max_level(log::LevelFilter::Info),
-    );
-    let options = eframe::NativeOptions {
-        android_app: Some(app),
-        renderer: eframe::Renderer::Glow,
-        ..Default::default()
-    };
-    if let Err(e) = eframe::run_native(
-        "QR Scanner",
-        options,
-        Box::new(|_cc| Ok(Box::new(App::default()))),
-    ) {
-        log::error!("eframe error: {e}");
-    }
-}
-
-#[derive(Default)]
-struct App;
-
-impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        ui.heading("QR Scanner");
-        ui.label("Hello from Rust (NativeActivity + egui)");
-    }
-}
+// Android only.
+#[cfg(target_os = "android")]
+pub mod actions;
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+pub mod native;
+#[cfg(target_os = "android")]
+pub mod perm;
+#[cfg(target_os = "android")]
+pub mod ui;

@@ -14,6 +14,7 @@
 #>
 param(
     [switch]$Install,
+    [switch]$Release,
     [switch]$Launch,
     [string]$TargetDir = (Join-Path $env:USERPROFILE 'qr-target')
 )
@@ -45,13 +46,33 @@ Write-Host "SDK=$sdk`nNDK=$ndk`nJDK=$jdk`nTARGET=$TargetDir"
 
 # --- build ---
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-Push-Location $repo
+
+# aapt2 also fails on non-ASCII source paths ("failed to open directory ...\res"), and cargo
+# canonicalizes junctions, so build from an ASCII-only staging copy of the workspace pieces
+# this crate needs (workspace manifest + lock + the crate itself).
+$stage = Join-Path (Split-Path $TargetDir -Parent) 'qr-src'
+if ($stage -notmatch '^[\x20-\x7E]+$') { throw "Staging dir '$stage' contains non-ASCII characters; pass -TargetDir C:\qr-target" }
+New-Item -ItemType Directory -Force (Join-Path $stage 'crates') | Out-Null
+Copy-Item (Join-Path $repo 'Cargo.toml'), (Join-Path $repo 'Cargo.lock') $stage -Force
+robocopy (Join-Path $repo 'crates\qr-scanner') (Join-Path $stage 'crates\qr-scanner') /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "robocopy failed (exit $LASTEXITCODE)" }
+
+# Release APKs are signed with the standard Android debug key (sideload/testing only); the
+# manifest points at "release.keystore" next to the crate.
+if ($Release) {
+    $ks = Join-Path $env:USERPROFILE '.android\debug.keystore'
+    if (-not (Test-Path $ks)) { throw "Debug keystore not found at '$ks' (build a debug APK once to create it)" }
+    Copy-Item $ks (Join-Path $stage 'crates\qr-scanner\release.keystore') -Force
+}
+
+Push-Location $stage
 try {
-    cargo apk2 build -p qr-scanner
+    if ($Release) { cargo apk2 build -p qr-scanner --lib --release } else { cargo apk2 build -p qr-scanner --lib }
     if ($LASTEXITCODE -ne 0) { throw "cargo apk2 build failed (exit $LASTEXITCODE)" }
 } finally { Pop-Location }
 
-$apk = Join-Path $TargetDir 'debug\apk\qr-scanner.apk'
+$profileDir = if ($Release) { 'release' } else { 'debug' }
+$apk = Join-Path $TargetDir "$profileDir\apk\qr-scanner.apk"
 if (-not (Test-Path $apk)) { throw "APK not found: $apk" }
 Write-Host ("APK: {0} ({1:N0} MB)" -f $apk, ((Get-Item $apk).Length / 1MB))
 

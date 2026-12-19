@@ -1,19 +1,20 @@
 //! Geometry and timing of the "code recognised" motion (platform independent, unit-tested).
 //!
-//! Timeline, measured from the moment a code is decoded (modelled on a 20 fps recording of the
-//! Kaspersky QR Scanner):
+//! Timeline, measured from the moment a code is decoded:
 //! * `0 .. FIT`        the four corner brackets glide from the big idle square onto the code,
-//! * `FIT .. ACT_AT`   they fade out,
+//! * `FIT .. ACT_AT`   they rest exactly on the code (`HOLD`), so the match is visible,
 //! * `ACT_AT`          the result is acted on (URL opens at once, text slides in `SLIDE` long).
 //!
 //! Rectangles are `[min_x, min_y, max_x, max_y]` in points.
 
 pub type R = [f32; 4];
 
-pub const FIT: f32 = 0.22;
-pub const FADE: f32 = 0.18;
-pub const ACT_AT: f32 = FIT + FADE;
+pub const FIT: f32 = 0.20;
+pub const HOLD: f32 = 0.10;
+pub const ACT_AT: f32 = FIT + HOLD;
 pub const SLIDE: f32 = 0.25;
+/// Brackets sit this much (fraction of the code size, each side) outside the code.
+pub const CODE_PAD: f32 = 0.02;
 
 pub fn ease_out_cubic(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -65,11 +66,10 @@ pub fn code_rect(corners: [[f32; 2]; 4], image: R, pad: f32, min_side: f32) -> R
     [cx - hw, cy - hh, cx + hw, cy + hh]
 }
 
-/// Bracket rectangle and opacity `t` seconds after detection.
+/// Bracket rectangle and opacity `t` seconds after detection. The brackets stay fully visible
+/// and exactly on the code from `FIT` until the result is acted on at `ACT_AT`.
 pub fn brackets(idle: R, code: R, t: f32) -> (R, f32) {
-    let rect = lerp_rect(idle, code, ease_out_cubic(t / FIT));
-    let alpha = if t <= FIT { 1.0 } else { (1.0 - (t - FIT) / FADE).clamp(0.0, 1.0) };
-    (rect, alpha)
+    (lerp_rect(idle, code, ease_out_cubic(t / FIT)), 1.0)
 }
 
 #[cfg(test)]
@@ -87,20 +87,22 @@ mod tests {
     }
 
     #[test]
-    fn brackets_start_idle_end_on_the_code_then_fade() {
+    fn brackets_start_idle_and_sit_exactly_on_the_code_before_the_action() {
         let idle = idle_square([0.0, 100.0, 400.0, 900.0], 0.62);
         let code = [150.0, 400.0, 250.0, 500.0];
         let (r0, a0) = brackets(idle, code, 0.0);
         assert_eq!((r0, a0), (idle, 1.0));
-        let (r1, a1) = brackets(idle, code, FIT);
-        for i in 0..4 {
-            assert!((r1[i] - code[i]).abs() < 1e-3);
+        // Matched at FIT, and still matched (and visible) at the moment the action fires.
+        for t in [FIT, FIT + HOLD / 2.0, ACT_AT] {
+            let (r, a) = brackets(idle, code, t);
+            for i in 0..4 {
+                assert!((r[i] - code[i]).abs() < 1e-3, "t={t} {r:?}");
+            }
+            assert_eq!(a, 1.0);
         }
-        assert_eq!(a1, 1.0);
-        let (_, a2) = brackets(idle, code, ACT_AT);
-        assert_eq!(a2, 0.0);
-        let (_, a3) = brackets(idle, code, FIT + FADE / 2.0);
-        assert!((a3 - 0.5).abs() < 1e-3);
+        // Still travelling halfway through the glide.
+        let (rm, _) = brackets(idle, code, FIT / 2.0);
+        assert!((rm[0] - code[0]).abs() > 1.0);
     }
 
     #[test]

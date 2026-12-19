@@ -65,3 +65,9 @@ value = "qr_scanner"
 [[package.metadata.android.application.activity.intent_filter]]
 actions = ["android.intent.action.MAIN"]
 categories = ["android.intent.category.LAUNCHER"]
+
+# Release APK for sideloading onto test phones: signed with the standard Android debug key
+# (public default password, no secret). A store release would need its own keystore.
+[package.metadata.android.signing.release]
+path = "release.keystore" # copied next to the staged crate by build-apk.ps1 -Release
+keystore_password = "android"

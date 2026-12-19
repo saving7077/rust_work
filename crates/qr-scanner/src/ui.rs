@@ -25,9 +25,13 @@ use crate::{
 /// How long a camera error is shown before the camera is started again automatically
 /// (e.g. after returning from the background while the system still holds the camera).
 const RETRY_AFTER: Duration = Duration::from_secs(1);
-/// The same code is ignored while it stays in view (and for this long after it left), so coming
-/// back from the browser / detail page does not open it again.
-const SUPPRESS_FOR: Duration = Duration::from_millis(1500);
+/// The same code is ignored while it stays in view (a QR-shaped pattern is still seen, even if it
+/// cannot be decoded right now) and for this long after it was last seen, so coming back from the
+/// browser or the detail page does not open it again. Move the camera away for this long to scan
+/// the same code once more.
+const SUPPRESS_FOR: Duration = Duration::from_millis(1000);
+/// How long the brackets stay on the code after the action (see `App::settle`).
+const SETTLE_FOR: Duration = Duration::from_millis(900);
 
 const TEAL: Color32 = Color32::from_rgb(0, 150, 136);
 const HEADER_BG: Color32 = Color32::from_rgb(245, 245, 245);
@@ -116,8 +120,13 @@ pub struct App {
     /// Set while the detail page slides in over the scan screen.
     slide_at: Option<Instant>,
     lock: Option<Lock>,
+    /// The brackets stay on the code after the action until the screen changes (the browser
+    /// takes a moment to appear), instead of springing back to the idle square.
+    settle: Option<Lock>,
     /// (text, last time it was seen): see `SUPPRESS_FOR`.
     suppress: Option<(String, Instant)>,
+    /// When the last camera frame arrived; a long gap means the app was in the background.
+    last_tick: Instant,
     /// System bar / cutout insets in physical pixels: left, top, right, bottom.
     insets: [f32; 4],
     insets_at: Option<Instant>,
@@ -190,7 +199,9 @@ impl App {
             detail_back: Screen::Scan,
             slide_at: None,
             lock: None,
+            settle: None,
             suppress: None,
+            last_tick: Instant::now(),
             insets: [0.0; 4],
             insets_at: None,
         }
@@ -236,6 +247,7 @@ impl App {
             Ok(camera) => {
                 self.error = None;
                 self.scanner = Some(Scanner { camera, decoder });
+                self.last_tick = Instant::now();
                 // A code that was already in view when we came back stays ignored.
                 if let Some((_, seen)) = &mut self.suppress {
                     *seen = Instant::now();
@@ -279,6 +291,9 @@ impl App {
         // handles and start again once we are back (no crash, no frozen black preview).
         if self.scanner.as_ref().is_some_and(|s| !s.camera.is_alive()) {
             log::warn!("camera lost, restarting");
+            // We were in the background (e.g. the browser opened by a scanned URL). Keep
+            // `suppress`, so the code that is still in front of the camera is not opened again;
+            // `start_scanner` restarts its timer.
             self.stop_scanner();
         }
         // After a failed start, retry automatically every RETRY_AFTER.
@@ -297,11 +312,20 @@ impl App {
 
     /// Preview texture update, new detections and the recognition timeline.
     fn pump(&mut self, ctx: &egui::Context) {
-        let det = {
+        let (det, grid_in_view) = {
             let Some(sc) = &self.scanner else { return };
             if let Some(frame) = sc.camera.latest() {
                 if frame.seq != self.shown_seq {
                     self.shown_seq = frame.seq;
+                    // No frames for a while on a running camera = the app was in the background
+                    // (e.g. in the browser opened by a scanned URL): a code still in view stays
+                    // suppressed, its timer starts again now.
+                    if self.last_tick.elapsed() > Duration::from_millis(400) {
+                        if let Some((_, seen)) = &mut self.suppress {
+                            *seen = Instant::now();
+                        }
+                    }
+                    self.last_tick = Instant::now();
                     let img = egui::ColorImage::from_gray([frame.width, frame.height], &frame.gray);
                     match &mut self.texture {
                         Some(t) => t.set(img, egui::TextureOptions::LINEAR),
@@ -311,11 +335,26 @@ impl App {
                     }
                 }
             }
-            sc.decoder.poll()
+            let grid_in_view = sc.decoder.grid_age().is_some_and(|a| a < Duration::from_millis(300));
+            (sc.decoder.poll(), grid_in_view)
         };
+        // A QR-shaped pattern is still in front of the camera (even if it is too blurred to
+        // decode right now, e.g. while refocusing after the browser): the code has not left the
+        // view, so the suppressed one must not be treated as new when it decodes again.
+        if grid_in_view {
+            if let Some((_, seen)) = &mut self.suppress {
+                *seen = Instant::now();
+            }
+        }
 
         if let Some(det) = det {
-            if self.screen == Screen::Scan && self.lock.is_none() && !self.is_suppressed(&det.text) {
+            if let Some(lock) = &mut self.lock {
+                // The phone moves while the brackets glide: aim them at where the same code is
+                // now, so they land exactly on it.
+                if lock.det.text == det.text {
+                    lock.det = det;
+                }
+            } else if self.screen == Screen::Scan && !self.is_suppressed(&det.text) {
                 if self.settings.vibration {
                     actions::vibrate(&self.android, 40);
                 }
@@ -326,8 +365,12 @@ impl App {
         if let Some(lock) = &self.lock {
             if lock.at.elapsed().as_secs_f32() >= anim::ACT_AT {
                 let text = lock.det.text.clone();
+                let det = lock.det.clone();
                 self.lock = None;
                 self.on_recognized(text);
+                // Keep the brackets on the code (already matched, so `at` is back-dated).
+                let at = Instant::now().checked_sub(Duration::from_secs_f32(anim::ACT_AT)).unwrap_or_else(Instant::now);
+                self.settle = Some(Lock { det, at });
             }
             ctx.request_repaint();
         }
@@ -424,7 +467,7 @@ impl App {
         for (icon, c) in slots {
             draw_icon(&painter, icon, c, TEAL);
             let hit = Rect::from_center_size(c, vec2(52.0, HEADER_H));
-            let id = ui.id().with((salt, icon as u8));
+            let id = ui.scope_id().with((salt, icon as u8));
             if ui.interact(hit, id, Sense::click()).clicked() && interactive {
                 clicked = Some(icon);
             }
@@ -484,9 +527,10 @@ impl App {
 
         // Corner brackets: idle square, or gliding onto the code that was just decoded.
         let idle = anim::idle_square(from_rect(area), 0.62);
-        let (rect, alpha, hint) = match (&self.lock, image) {
+        let settle = self.settle.as_ref().filter(|l| l.at.elapsed() < SETTLE_FOR);
+        let (rect, alpha, hint) = match (self.lock.as_ref().or(settle), image) {
             (Some(l), Some(img)) => {
-                let code = anim::code_rect(l.det.corners, img, 0.12, 36.0);
+                let code = anim::code_rect(l.det.corners, img, anim::CODE_PAD, 36.0);
                 let (r, a) = anim::brackets(idle, code, l.at.elapsed().as_secs_f32());
                 (r, a, 0.0)
             }
@@ -515,8 +559,8 @@ impl App {
         clip.circle_stroke(help_c, 15.0, Stroke::new(2.0, Color32::WHITE));
         clip.text(help_c, Align2::CENTER_CENTER, "?", FontId::proportional(18.0), Color32::WHITE);
 
-        let hist = ui.interact(history_btn, ui.id().with("scan-history"), Sense::click());
-        let help = ui.interact(Rect::from_center_size(help_c, vec2(52.0, 52.0)), ui.id().with("scan-help"), Sense::click());
+        let hist = ui.interact(history_btn, ui.scope_id().with("scan-history"), Sense::click());
+        let help = ui.interact(Rect::from_center_size(help_c, vec2(52.0, 52.0)), ui.scope_id().with("scan-help"), Sense::click());
         if interactive {
             if hist.clicked() {
                 self.screen = Screen::History;
@@ -578,7 +622,7 @@ impl App {
                     p.text(pos2(rect.max.x - 16.0, rect.min.y + 12.0), Align2::RIGHT_TOP, history::ago(now, *at), FontId::proportional(13.0), TEXT_DIM);
                     let del = Rect::from_min_max(pos2(rect.max.x - 76.0, rect.max.y - 38.0), pos2(rect.max.x, rect.max.y));
                     p.text(pos2(rect.max.x - 16.0, rect.max.y - 10.0), Align2::RIGHT_BOTTOM, "삭제", FontId::proportional(14.0), TEAL);
-                    let del_resp = ui.interact(del, ui.id().with(("history-del", i)), Sense::click());
+                    let del_resp = ui.interact(del, ui.scope_id().with(("history-del", i)), Sense::click());
                     if del_resp.clicked() {
                         remove = Some(i);
                     } else if resp.clicked() {
@@ -623,7 +667,7 @@ impl App {
             painter.text(pos2(row.min.x + 16.0, row.center().y), Align2::LEFT_CENTER, label, FontId::proportional(18.0), TEXT);
             painter.rect_filled(Rect::from_min_size(pos2(row.min.x, row.max.y - 1.0), vec2(row.width(), 1.0)), 0.0, Color32::from_rgb(220, 220, 220));
             draw_checkbox(&painter, Rect::from_center_size(pos2(row.max.x - 36.0, row.center().y), vec2(24.0, 24.0)), on);
-            if ui.interact(row, ui.id().with(("setting", i)), Sense::click()).clicked() {
+            if ui.interact(row, ui.scope_id().with(("setting", i)), Sense::click()).clicked() {
                 match i {
                     0 => self.settings.vibration = !self.settings.vibration,
                     _ => self.settings.save_history = !self.settings.save_history,

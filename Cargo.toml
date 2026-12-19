@@ -15,3 +15,17 @@ opt-level = 3
 
 [profile.dev.package.epaint]
 opt-level = 3
+
+# The UI thread runs egui layout, tessellation and the GL upload for every camera frame; at
+# opt-level 0 that made the debug APK's preview and recognition feel sluggish.
+[profile.dev.package.egui]
+opt-level = 3
+
+[profile.dev.package.egui_glow]
+opt-level = 3
+
+[profile.dev.package.emath]
+opt-level = 3
+
+[profile.dev.package.ecolor]
+opt-level = 3

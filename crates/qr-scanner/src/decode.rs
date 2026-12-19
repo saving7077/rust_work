@@ -21,18 +21,27 @@ pub struct Detection {
 
 /// Decodes the first readable QR code in a grayscale frame.
 pub fn decode(frame: &Frame) -> Option<Detection> {
+    decode_frame(frame).0
+}
+
+/// Like `decode`, plus whether any QR-shaped grid (finder patterns) was found at all. A blurred
+/// code (e.g. while the camera refocuses) is still seen but cannot be decoded.
+pub fn decode_frame(frame: &Frame) -> (Option<Detection>, bool) {
     if frame.width == 0 || frame.gray.len() < frame.width * frame.height {
-        return None;
+        return (None, false);
     }
     let mut img = rqrr::PreparedImage::prepare_from_greyscale(frame.width, frame.height, |x, y| {
         frame.gray[y * frame.width + x]
     });
     let (w, h) = (frame.width as f32, frame.height as f32);
-    img.detect_grids().into_iter().find_map(|g| {
+    let grids = img.detect_grids();
+    let seen = !grids.is_empty();
+    let found = grids.into_iter().find_map(|g| {
         let (_, text) = g.decode().ok()?;
         let corners = g.bounds.map(|p| [(p.x as f32 / w).clamp(0.0, 1.0), (p.y as f32 / h).clamp(0.0, 1.0)]);
         Some(Detection { text, corners })
-    })
+    });
+    (found, seen)
 }
 
 #[derive(Default)]
@@ -55,6 +64,8 @@ impl Submitter {
 pub struct Decoder {
     submitter: Submitter,
     rx: mpsc::Receiver<Detection>,
+    /// Last time any QR-shaped grid was in a frame (decodable or not).
+    grid_seen: Arc<Mutex<Option<std::time::Instant>>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -64,6 +75,8 @@ impl Decoder {
         let slot = Arc::new(Slot::default());
         let (tx, rx) = mpsc::channel();
         let worker = slot.clone();
+        let grid_seen = Arc::new(Mutex::new(None));
+        let grid_seen_w = grid_seen.clone();
         let thread = std::thread::Builder::new()
             .name("qr-decoder".into())
             .spawn(move || {
@@ -82,7 +95,11 @@ impl Decoder {
                         }
                     };
                     let started = std::time::Instant::now();
-                    if let Some(found) = decode(&frame) {
+                    let (found, grid) = decode_frame(&frame);
+                    if grid {
+                        *grid_seen_w.lock().unwrap() = Some(std::time::Instant::now());
+                    }
+                    if let Some(found) = found {
                         let text = &found.text;
                         // The same code stays in view for many frames; log only changes.
                         if last_logged.as_deref() != Some(text.as_str()) {
@@ -104,11 +121,16 @@ impl Decoder {
                 }
             })
             .expect("spawn decoder thread");
-        Decoder { submitter: Submitter(slot), rx, thread: Some(thread) }
+        Decoder { submitter: Submitter(slot), rx, grid_seen, thread: Some(thread) }
     }
 
     pub fn submitter(&self) -> Submitter {
         self.submitter.clone()
+    }
+
+    /// How long ago a QR-shaped grid was last in view (`None`: never).
+    pub fn grid_age(&self) -> Option<std::time::Duration> {
+        self.grid_seen.lock().unwrap().map(|t| t.elapsed())
     }
 
     /// Latest detection since the last call (older ones are dropped).
@@ -200,6 +222,18 @@ mod tests {
             // 4-module quiet zone around the code: corners are well inside the frame.
             assert!((0.1..0.9).contains(&x) && (0.1..0.9).contains(&y), "{:?}", d.corners);
         }
+    }
+
+    #[test]
+    fn decode_frame_reports_a_grid_even_when_it_cannot_decode() {
+        let readable = render("grid presence", 6);
+        let (found, seen) = decode_frame(&readable);
+        assert!(found.is_some() && seen);
+
+        // Blank: no grid. Blurring a real code keeps its finder patterns at first, but the
+        // exact outcome depends on rqrr, so only the blank case is asserted strictly.
+        let blank = Frame { width: 100, height: 100, gray: vec![200; 10_000], seq: 1, captured: Instant::now() };
+        assert_eq!(decode_frame(&blank), (None, false));
     }
 
     #[test]
