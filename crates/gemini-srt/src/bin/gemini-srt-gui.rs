@@ -261,7 +261,7 @@ impl App {
         let keys = self.api_keys();
         if keys.is_empty() {
             if !quiet {
-                Self::warn("API 키", "모델 목록을 조회하려면 API 키를 입력하세요.");
+                Self::warn("프로젝트 ID", "모델 목록을 조회하려면 프로젝트 ID를 입력하세요.");
             }
             return;
         }
@@ -331,7 +331,7 @@ impl App {
         }
         let keys = self.api_keys();
         if keys.is_empty() {
-            return Self::warn("API 키", "Gemini API 키를 하나 이상 입력하세요.");
+            return Self::warn("프로젝트 ID", "Google Cloud 프로젝트 ID를 하나 이상 입력하세요.");
         }
         if self.files.is_empty() {
             return Self::warn("파일", "번역할 SRT 파일을 추가하세요.");
@@ -402,7 +402,7 @@ impl App {
                     self.bar_file = frac;
                     self.bar_all = (n as f32 + frac) / total as f32;
                     self.status =
-                        format!("{} 번역 중 — {done}/{lines}줄 (API 키 #{key_no})", self.cur);
+                        format!("{} 번역 중 — {done}/{lines}줄 (프로젝트 #{key_no})", self.cur);
                 }
                 Event::Finished { ok, total } => {
                     self.busy = false;
@@ -417,14 +417,14 @@ impl App {
     }
 
     fn ui_keys(&mut self, ui: &mut egui::Ui) {
-        labeled_frame(ui, "Gemini API 키 (한도 초과 시 #1 → #2 → #3 순서로 자동 전환)", |ui| {
+        labeled_frame(ui, "Google Cloud 프로젝트 ID (한도 초과 시 #1 → #2 → #3 순서로 자동 전환)", |ui| {
             let (label_w, right_w, h) = (44.0, 132.0, 24.0);
             let gap = ui.spacing().item_spacing.x;
             let field_w = (ui.available_width() - label_w - right_w - 2.0 * gap).max(120.0);
             let show = self.show_keys;
             for i in 0..KEY_SLOTS {
                 ui.horizontal(|ui| {
-                    cell_label(ui, label_w, h, &format!("키 #{}", i + 1));
+                    cell_label(ui, label_w, h, &format!("ID #{}", i + 1));
                     ui.add_sized(
                         [field_w, h],
                         egui::TextEdit::singleline(&mut self.keys[i])
@@ -433,14 +433,14 @@ impl App {
                     );
                     match i {
                         0 => {
-                            ui.checkbox(&mut self.show_keys, "키 보이기");
+                            ui.checkbox(&mut self.show_keys, "ID 보이기");
                         }
                         1 => {
-                            if ui.add_sized([right_w, h], egui::Button::new("키 저장")).clicked() {
+                            if ui.add_sized([right_w, h], egui::Button::new("ID 저장")).clicked() {
                                 match store::save(&self.config()) {
                                     Ok(()) => {
                                         self.status =
-                                            format!("API 키 {}개 저장됨", self.api_keys().len())
+                                            format!("프로젝트 ID {}개 저장됨", self.api_keys().len())
                                     }
                                     Err(e) => Self::warn("저장 실패", &e.to_string()),
                                 }

@@ -1,4 +1,4 @@
-//! JSON 설정 저장: ~/.gemini_srt/config.json (API 키 3개 포함, 평문).
+//! JSON 설정 저장: ~/.gemini_srt/config.json (Google Cloud 프로젝트 ID 3개 포함).
 
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ pub const DEFAULT_MODEL: &str = "gemini-3.8-flash";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
-    /// 순서대로 #1 -> #2 -> #3 사용 (항상 KEY_SLOTS 개)
+    /// Google Cloud 프로젝트 ID. 순서대로 #1 -> #2 -> #3 사용 (항상 KEY_SLOTS 개)
     pub api_keys: Vec<String>,
     pub model: String,
     pub batch: usize,
@@ -43,7 +43,7 @@ impl Config {
     /// 필드별로 읽어 잘못된 값만 기본값으로 둔다. 파일이 없거나 깨져도 기본값을 돌려준다.
     pub fn from_json(v: &Value) -> Self {
         let mut c = Config::default();
-        if let Some(a) = v.get("api_keys").and_then(Value::as_array) {
+        if let Some(a) = v.get("project_ids").and_then(Value::as_array) {
             c.api_keys = a
                 .iter()
                 .map(|k| match k {
@@ -77,7 +77,7 @@ impl Config {
 
     pub fn to_json(&self) -> Value {
         json!({
-            "api_keys": self.api_keys,
+            "project_ids": self.api_keys,
             "model": self.model,
             "batch": self.batch,
             "context": self.context,
@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn from_json_is_tolerant() {
-        let v = json!({"api_keys": ["x"], "batch": "bad", "model": "m", "unknown": 1});
+        let v = json!({"project_ids": ["x"], "batch": "bad", "model": "m", "unknown": 1});
         let c = Config::from_json(&v);
         assert_eq!(c.api_keys, ["x", "", ""]);
         assert_eq!(c.batch, 100);

@@ -1,7 +1,8 @@
-//! 헤드리스 CLI:  gemini-srt movie.en.srt [-o movie.ko.srt] [-k KEY1 -k KEY2 -k KEY3]
+//! 헤드리스 CLI:  gemini-srt movie.en.srt [-o movie.ko.srt] [-p PROJECT1 -p PROJECT2 -p PROJECT3]
 //!
-//! API 키 우선순위: -k/--api-key(여러 번 지정 가능) > 환경변수 GEMINI_API_KEY, GEMINI_API_KEY2,
-//! GEMINI_API_KEY3 > 저장된 설정(~/.gemini_srt/config.json). 키는 지정한 순서대로 #1→#2→#3 사용.
+//! Google Cloud 프로젝트 ID 우선순위: -p/--project(여러 번 지정 가능) > 환경변수 GOOGLE_CLOUD_PROJECT,
+//! GOOGLE_CLOUD_PROJECT2, GOOGLE_CLOUD_PROJECT3 > 저장된 설정(~/.gemini_srt/config.json).
+//! 인증은 `gcloud auth login` 또는 GOOGLE_OAUTH_ACCESS_TOKEN (Vertex AI).
 
 use clap::Parser;
 use gemini_srt::gemini_api::GeminiApi;
@@ -20,10 +21,10 @@ struct Args {
     /// 출력 경로 (기본: <이름>.ko.srt)
     #[arg(short, long)]
     output: Option<PathBuf>,
-    /// API 키 (최대 3개, 반복 지정)
-    #[arg(short = 'k', long = "api-key")]
+    /// Google Cloud 프로젝트 ID (최대 3개, 반복 지정)
+    #[arg(short = 'p', long = "project")]
     api_key: Vec<String>,
-    /// 지정한 키를 설정 파일에 저장
+    /// 지정한 프로젝트 ID를 설정 파일에 저장
     #[arg(long)]
     save_keys: bool,
     #[arg(short, long)]
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
     let mut cfg = store::load();
     let a = Args::parse();
 
-    let env: Vec<String> = ["GEMINI_API_KEY", "GEMINI_API_KEY2", "GEMINI_API_KEY3"]
+    let env: Vec<String> = ["GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT2", "GOOGLE_CLOUD_PROJECT3"]
         .iter()
         .filter_map(|n| std::env::var(n).ok())
         .collect();
@@ -60,7 +61,7 @@ fn main() -> ExitCode {
     }
     keys.truncate(KEY_SLOTS);
     if keys.is_empty() {
-        eprintln!("API 키가 없습니다. -k 로 지정하거나 GUI 에서 저장하세요.");
+        eprintln!("프로젝트 ID가 없습니다. -p 로 지정하거나 GUI 에서 저장하세요.");
         return ExitCode::from(2);
     }
     if !a.input.is_file() {

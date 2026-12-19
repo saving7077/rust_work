@@ -308,7 +308,7 @@ impl Translator {
         let live = self.live_keys();
         let nxt = live.iter().copied().find(|&i| i > self.key_pos).unwrap_or(live[0]);
         if nxt != self.key_pos {
-            self.log(&format!("  → API 키 #{} 에서 #{} 로 전환", self.key_pos + 1, nxt + 1));
+            self.log(&format!("  → 프로젝트 #{} 에서 #{} 로 전환", self.key_pos + 1, nxt + 1));
         }
         self.key_pos = nxt;
     }
